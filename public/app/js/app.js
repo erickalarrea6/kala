@@ -136,8 +136,46 @@ function recolectarRespuestas() {
 
 let indiceFotoActual = 0;
 let streamActivo = null;
+let autoAvanceTimeout = null;
+
+const SEGUNDOS_AUTO_AVANCE = 2;
+
+function cancelarAutoAvance() {
+  if (autoAvanceTimeout) {
+    clearTimeout(autoAvanceTimeout);
+    autoAvanceTimeout = null;
+  }
+}
+
+// Tras una captura con pose confiable, la foto se acepta sola y el
+// wizard pasa a la siguiente automáticamente (o genera el informe si
+// era la última), sin que el atleta tenga que tocar "Siguiente" cada
+// vez. Si la confianza fue baja, no se auto-avanza: mostrarResultadoAngulos
+// ya le pide repetir la foto, y "Siguiente" queda como escape manual.
+function programarAutoAvance() {
+  cancelarAutoAvance();
+  $("#foto-resultado").insertAdjacentHTML(
+    "beforeend",
+    `<p class="auto-avance">Foto aceptada. Continuando en ${SEGUNDOS_AUTO_AVANCE}s… <button type="button" id="btn-continuar-ahora" class="btn-enlace">Continuar ahora</button></p>`
+  );
+  $("#btn-continuar-ahora")?.addEventListener("click", avanzarFoto);
+  autoAvanceTimeout = setTimeout(avanzarFoto, SEGUNDOS_AUTO_AVANCE * 1000);
+}
+
+function avanzarFoto() {
+  cancelarAutoAvance();
+  if (indiceFotoActual < FOTOS_REQUERIDAS.length - 1) {
+    indiceFotoActual++;
+    renderPasoFotos();
+    if (!streamActivo) iniciarCamara();
+  } else {
+    irAPaso(3);
+    generarInforme();
+  }
+}
 
 function renderPasoFotos() {
+  cancelarAutoAvance();
   const foto = FOTOS_REQUERIDAS[indiceFotoActual];
   $("#foto-titulo").textContent = foto.etiqueta;
   $("#foto-instruccion").textContent = foto.instruccion;
@@ -219,9 +257,11 @@ async function capturarFoto() {
 
   mostrarResultadoAngulos(angulos, confianzaBaja);
   $("#btn-siguiente-foto").disabled = false;
+  if (!confianzaBaja) programarAutoAvance();
 }
 
 function repetirFoto() {
+  cancelarAutoAvance();
   const foto = FOTOS_REQUERIDAS[indiceFotoActual];
   delete state.fotos[foto.id];
   $("#video-captura").style.display = "block";
@@ -261,6 +301,7 @@ function manejarSubidaArchivo(evt) {
       };
       mostrarResultadoAngulos(angulos, confianzaBaja);
       $("#btn-siguiente-foto").disabled = false;
+      if (!confianzaBaja) programarAutoAvance();
     };
     img.src = e.target.result;
   };
@@ -366,18 +407,12 @@ function initEventos() {
   $("#btn-repetir").addEventListener("click", repetirFoto);
   $("#input-subir-foto").addEventListener("change", manejarSubidaArchivo);
 
-  $("#btn-siguiente-foto").addEventListener("click", () => {
-    if (indiceFotoActual < FOTOS_REQUERIDAS.length - 1) {
-      indiceFotoActual++;
-      renderPasoFotos();
-      if (!streamActivo) iniciarCamara();
-    } else {
-      irAPaso(3);
-      generarInforme();
-    }
-  });
+  $("#btn-siguiente-foto").addEventListener("click", avanzarFoto);
 
-  $("#btn-volver-cuestionario").addEventListener("click", () => irAPaso(1));
+  $("#btn-volver-cuestionario").addEventListener("click", () => {
+    cancelarAutoAvance();
+    irAPaso(1);
+  });
   $("#btn-descargar-pdf").addEventListener("click", descargarPDF);
   $("#btn-nuevo-informe").addEventListener("click", () => window.location.reload());
 }
