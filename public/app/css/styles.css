@@ -51,6 +51,14 @@ body {
 }
 .logo span { color: var(--terracota); padding: 0 6px; }
 
+.volver-inicio {
+  align-self: flex-start;
+  font-size: 0.8rem;
+  color: #B9B2AA;
+  text-decoration: none;
+}
+.volver-inicio:hover { color: var(--blanco); }
+
 .progreso {
   display: flex;
   list-style: none;

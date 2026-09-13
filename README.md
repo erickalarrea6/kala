@@ -1,27 +1,40 @@
 # KALA · Evaluación Funcional Digital
 
-Sitio web de KALA: reemplaza el flujo manual de evaluación funcional con
-una web app donde el atleta completa el cuestionario clínico-biomecánico,
-se toma las 4 fotos estándar (con detección de pose automática en el
-propio navegador) y el sistema genera el Informe de Evaluación Funcional
-KALA usando el prompt maestro institucional y la API de Claude.
+Sitio de Roberto Paz (fisioterapia, biomecánica y performance): una
+landing page comercial que vende el servicio ("Obtén tu Informe · $50")
+y, detrás del CTA, la web app que reemplaza el flujo manual de
+evaluación funcional — el atleta completa el cuestionario
+clínico-biomecánico, se toma las 4 fotos estándar (con detección de
+pose automática en el propio navegador) y el sistema genera el Informe
+de Evaluación Funcional KALA usando el prompt maestro institucional y
+la API de Claude.
 
 ## Cómo funciona (resumen)
 
-1. **Frontend** (`/public`): formulario dinámico del cuestionario +
-   captura de fotos con la cámara del dispositivo. La detección de pose
-   (MediaPipe) corre 100% en el navegador del paciente — ninguna imagen
-   ni video sale del dispositivo hasta que el usuario confirma las 4
-   fotos y pulsa "Generar informe".
-2. **Backend** (`/server`): recibe respuestas + ángulos calculados +
+1. **Landing page** (`/public/index.html`, sirve en `/`): página de
+   venta con el precio ($50, pago único), qué incluye el informe, la
+   metodología y la cobertura internacional de Roberto Paz. El CTA
+   "Obtén tu Informe · $50" enlaza a `/app/`.
+2. **App de evaluación** (`/public/app`, sirve en `/app/`): formulario
+   dinámico del cuestionario + captura de fotos con la cámara del
+   dispositivo. La detección de pose (MediaPipe) corre 100% en el
+   navegador del paciente — ninguna imagen ni video sale del
+   dispositivo hasta que el usuario confirma las 4 fotos y pulsa
+   "Generar informe".
+3. **Backend** (`/server`): recibe respuestas + ángulos calculados +
    fotos en base64, arma el mensaje con el prompt maestro KALA como
    `system prompt`, y llama a la API de Claude (con visión) para
    generar el informe completo en Markdown. Incluye cabeceras de
    seguridad (`helmet`) y límite de solicitudes por IP en el endpoint
    que llama a la API, para controlar costo y abuso.
-3. El frontend renderiza el Markdown con la identidad visual KALA y
-   permite descargarlo como PDF (usando `html2pdf.js`, que imprime el
-   HTML ya estilado — no requiere un motor de PDF en el servidor).
+4. La app renderiza el Markdown con la identidad visual KALA y permite
+   descargarlo como PDF (usando `html2pdf.js`, que imprime el HTML ya
+   estilado — no requiere un motor de PDF en el servidor).
+
+**Importante — pago pendiente de integrar:** los botones de la landing
+hoy enlazan directo a `/app/` (el cuestionario), sin cobrar. No hay
+pasarela de pago (Stripe/PayPal) conectada todavía — es el siguiente
+paso obvio antes de publicar esto como oferta real.
 
 ## Puesta en marcha local
 
@@ -109,17 +122,24 @@ kala/
 │   ├── index.js          → servidor Express + llamada a la API de Claude
 │   └── promptMaestro.js  → texto institucional del prompt maestro KALA
 └── public/
-    ├── index.html        → wizard de 3 pasos
-    ├── css/styles.css    → identidad visual KALA (negro/blanco/terracota)
-    └── js/
-        ├── questionnaire-config.js  → preguntas del cuestionario (editar aquí)
-        ├── pose-capture.js          → MediaPipe + cálculo de ángulos
-        └── app.js                   → controlador de la UI
+    ├── index.html        → landing page comercial (sirve en "/")
+    └── app/              → app de evaluación (sirve en "/app/")
+        ├── index.html    → wizard de 3 pasos
+        ├── css/styles.css    → identidad visual KALA (negro/blanco/terracota)
+        └── js/
+            ├── questionnaire-config.js  → preguntas del cuestionario (editar aquí)
+            ├── pose-capture.js          → MediaPipe + cálculo de ángulos
+            └── app.js                   → controlador de la UI
 
 ```
 
 ## Próximos pasos sugeridos
 
+- **Cobrar de verdad.** Integrar Stripe o PayPal Checkout: el usuario
+  paga los $50 y solo entonces se le da acceso a `/app/` (hoy el botón
+  de la landing entra gratis al cuestionario).
+- Poner un número real de WhatsApp en los enlaces `https://wa.me/` de
+  la landing (hoy están vacíos, son placeholder).
 - Añadir persistencia (base de datos) para guardar cada evaluación con
   fecha, y así construir las gráficas de evolución ("¿estoy mejor?")
   que fue el objetivo comercial de esta decisión de arquitectura.
