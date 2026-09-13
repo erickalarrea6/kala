@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>KALA · Evaluación Funcional Digital</title>
+<link rel="stylesheet" href="css/styles.css" />
+<script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <a href="/" class="volver-inicio">← Inicio</a>
+    <div class="logo">KALA<span>·</span>Evaluación Funcional Digital</div>
+    <ol class="progreso">
+      <li class="progreso-item activo">1. Cuestionario</li>
+      <li class="progreso-item">2. Fotos</li>
+      <li class="progreso-item">3. Informe</li>
+    </ol>
+  </header>
+
+  <main>
+    <!-- PASO 1: CUESTIONARIO -->
+    <section id="paso-1" class="paso activo">
+      <h1>Cuestionario clínico-biomecánico</h1>
+      <p class="subtitulo">Responde con precisión. Los campos marcados con * son obligatorios.</p>
+      <div class="bloques"></div>
+      <div class="acciones">
+        <button id="btn-ir-fotos" class="btn btn-primario">Continuar a captura de fotos →</button>
+      </div>
+    </section>
+
+    <!-- PASO 2: CAPTURA DE FOTOS -->
+    <section id="paso-2" class="paso">
+      <h1 id="foto-titulo">Foto 1 · Plano Frontal</h1>
+      <p class="subtitulo" id="foto-instruccion"></p>
+      <p class="progreso-foto" id="foto-progreso"></p>
+
+      <div class="camara-wrap">
+        <video id="video-captura" autoplay playsinline></video>
+        <canvas id="canvas-captura"></canvas>
+      </div>
+
+      <div class="acciones acciones-camara">
+        <button id="btn-capturar" class="btn btn-primario">Capturar foto</button>
+        <button id="btn-repetir" class="btn btn-secundario" style="display:none">Repetir foto</button>
+        <label class="btn btn-secundario" for="input-subir-foto">O subir una foto</label>
+        <input id="input-subir-foto" type="file" accept="image/*" style="display:none" />
+      </div>
+
+      <div id="foto-resultado" class="foto-resultado"></div>
+
+      <div class="acciones">
+        <button id="btn-volver-cuestionario" class="btn btn-texto">← Volver al cuestionario</button>
+        <button id="btn-siguiente-foto" class="btn btn-primario" disabled>Siguiente →</button>
+      </div>
+    </section>
+
+    <!-- PASO 3: INFORME -->
+    <section id="paso-3" class="paso">
+      <h1>Informe de Evaluación Funcional</h1>
+      <p class="estado"></p>
+      <div class="resultado"></div>
+      <div class="acciones">
+        <button id="btn-descargar-pdf" class="btn btn-primario" style="display:none">Descargar PDF</button>
+        <button id="btn-nuevo-informe" class="btn btn-texto">Empezar un informe nuevo</button>
+      </div>
+    </section>
+  </main>
+
+  <script src="js/questionnaire-config.js"></script>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
