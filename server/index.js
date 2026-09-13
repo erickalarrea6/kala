@@ -254,6 +254,14 @@ app.post("/api/generar-informe", exigirAccesoApi, limitadorInforme, async (req, 
   }
 });
 
-app.listen(PORT, () => {
-  console.log(`KALA · Evaluación Funcional Digital corriendo en http://localhost:${PORT}`);
-});
+// En Vercel este archivo se importa como función serverless (ver
+// /api/index.js) y es Vercel quien escucha el puerto — por eso solo
+// llamamos a app.listen() cuando el archivo se ejecuta directamente
+// (`node server/index.js`, como en local/Render/Railway).
+if (require.main === module) {
+  app.listen(PORT, () => {
+    console.log(`KALA · Evaluación Funcional Digital corriendo en http://localhost:${PORT}`);
+  });
+}
+
+module.exports = app;
