@@ -13,35 +13,40 @@ la API de Claude.
 
 1. **Landing page** (`/public/index.html`, sirve en `/`): página de
    venta con el precio ($50, pago único), qué incluye el informe, la
-   metodología y la cobertura internacional de Roberto Paz. El CTA
-   "Obtén tu Informe · $50" enlaza a `/app/`.
-2. **App de evaluación** (`/public/app`, sirve en `/app/`): formulario
-   dinámico del cuestionario + captura de fotos con la cámara del
-   dispositivo. La detección de pose (MediaPipe) corre 100% en el
-   navegador del paciente — ninguna imagen ni video sale del
-   dispositivo hasta que el usuario confirma las 4 fotos y pulsa
+   metodología y la cobertura internacional de Roberto Paz. El botón
+   "Obtén tu Informe · $50" lleva al botón real de **PayPal Checkout**
+   en la sección `#comprar`.
+2. **Cobro** (`server/paypal.js`): al pagar, el dinero se acredita
+   directamente en la cuenta de PayPal (Business) del profesional —
+   no hay intermediario. El servidor crea y captura la orden vía la
+   API REST de PayPal (Orders v2); el monto ($50 USD) lo fija siempre
+   el servidor, nunca el navegador. Tras un pago confirmado
+   (`status: "COMPLETED"`), se otorga una cookie firmada
+   (`server/accesoPago.js`) que da acceso a `/app/` — sin esa cookie,
+   tanto la página `/app/` como el endpoint `/api/generar-informe`
+   responden con un aviso de pago pendiente en vez de la app/el informe.
+3. **App de evaluación** (`/public/app`, sirve en `/app/`, solo tras
+   pagar): formulario dinámico del cuestionario + captura de fotos con
+   la cámara del dispositivo. La detección de pose (MediaPipe) corre
+   100% en el navegador del paciente — ninguna imagen ni video sale
+   del dispositivo hasta que el usuario confirma las 4 fotos y pulsa
    "Generar informe".
-3. **Backend** (`/server`): recibe respuestas + ángulos calculados +
-   fotos en base64, arma el mensaje con el prompt maestro KALA como
-   `system prompt`, y llama a la API de Claude (con visión) para
-   generar el informe completo en Markdown. Incluye cabeceras de
-   seguridad (`helmet`) y límite de solicitudes por IP en el endpoint
-   que llama a la API, para controlar costo y abuso.
-4. La app renderiza el Markdown con la identidad visual KALA y permite
+4. **Backend de IA** (`/server`): recibe respuestas + ángulos
+   calculados + fotos en base64, arma el mensaje con el prompt maestro
+   KALA como `system prompt`, y llama a la API de Claude (con visión)
+   para generar el informe completo en Markdown. Incluye cabeceras de
+   seguridad (`helmet`) y límite de solicitudes por IP, para controlar
+   costo y abuso.
+5. La app renderiza el Markdown con la identidad visual KALA y permite
    descargarlo como PDF (usando `html2pdf.js`, que imprime el HTML ya
    estilado — no requiere un motor de PDF en el servidor).
-
-**Importante — pago pendiente de integrar:** los botones de la landing
-hoy enlazan directo a `/app/` (el cuestionario), sin cobrar. No hay
-pasarela de pago (Stripe/PayPal) conectada todavía — es el siguiente
-paso obvio antes de publicar esto como oferta real.
 
 ## Puesta en marcha local
 
 ```bash
 npm install
 cp .env.example .env
-# Edita .env y pon tu ANTHROPIC_API_KEY real
+# Edita .env: ANTHROPIC_API_KEY, y las 3 variables de PayPal (ver abajo)
 npm start
 ```
 
@@ -49,6 +54,43 @@ Abre `http://localhost:3000`.
 
 **Importante:** la cámara (`getUserMedia`) solo funciona en `https://`
 o en `localhost`. Para producción necesitas desplegar detrás de HTTPS.
+
+## Configurar el cobro con PayPal (Ecuador)
+
+Ecuador no está en la lista de países soportados por Stripe para
+recibir pagos, pero **PayPal sí opera en Ecuador** tanto para que tú
+cobres como para que tus clientes paguen (con tarjeta, sin necesitar
+ellos mismos una cuenta PayPal). Por eso se integró PayPal Checkout
+directo — sin pasarela intermedia — para que el dinero llegue a tu
+propia cuenta de PayPal.
+
+1. Crea (o usa) una cuenta **PayPal Business** — es la que te permite
+   generar credenciales de API y recibir cobros de clientes. Puedes
+   convertir tu cuenta personal a Business gratis desde la app/web de
+   PayPal si aún no la tienes.
+2. Entra a [developer.paypal.com/dashboard/applications](https://developer.paypal.com/dashboard/applications)
+   con esa cuenta y crea una app REST. Te da un **Client ID** y un
+   **Client Secret**.
+3. En `.env` (local) o en las variables de entorno de tu hosting
+   (producción), completa:
+   ```
+   PAYPAL_CLIENT_ID=...
+   PAYPAL_CLIENT_SECRET=...
+   PAYPAL_ENV=sandbox   # cámbialo a "live" cuando quieras cobrar de verdad
+   SESSION_SECRET=...   # genera uno con: openssl rand -hex 32
+   ```
+4. Prueba primero con `PAYPAL_ENV=sandbox` (dinero ficticio, cuentas de
+   prueba que PayPal te da en el mismo dashboard). Cuando confirmes que
+   el flujo completo funciona (pagar → cookie de acceso → `/app/` →
+   generar informe), cambia a `PAYPAL_ENV=live` y usa las credenciales
+   de tu app en modo "Live" (no las de "Sandbox") — ahí sí es dinero
+   real y cae directo en tu cuenta de PayPal.
+
+**Nota:** el retiro del saldo de PayPal a un banco ecuatoriano tiene
+limitaciones (PayPal no soporta transferencia directa a bancos
+locales en Ecuador). La práctica común es usar el saldo de PayPal para
+pagos/compras en línea, o retirarlo vía una cuenta Payoneer vinculada.
+Esto es una decisión de negocio tuya, no algo que el código resuelva.
 
 ## Desplegar y anexarlo a la página web
 
@@ -119,11 +161,14 @@ kala/
 ├── package.json
 ├── .env.example
 ├── server/
-│   ├── index.js          → servidor Express + llamada a la API de Claude
+│   ├── index.js          → servidor Express + rutas + gating de pago
+│   ├── paypal.js         → llamadas a la API REST de PayPal (Orders v2)
+│   ├── accesoPago.js     → cookie firmada que certifica el pago
 │   └── promptMaestro.js  → texto institucional del prompt maestro KALA
 └── public/
     ├── index.html        → landing page comercial (sirve en "/")
-    └── app/              → app de evaluación (sirve en "/app/")
+    ├── js/pago.js         → botón de PayPal + flujo de cobro en el navegador
+    └── app/              → app de evaluación (sirve en "/app/", solo con pago)
         ├── index.html    → wizard de 3 pasos
         ├── css/styles.css    → identidad visual KALA (negro/blanco/terracota)
         └── js/
@@ -135,11 +180,11 @@ kala/
 
 ## Próximos pasos sugeridos
 
-- **Cobrar de verdad.** Integrar Stripe o PayPal Checkout: el usuario
-  paga los $50 y solo entonces se le da acceso a `/app/` (hoy el botón
-  de la landing entra gratis al cuestionario).
 - Poner un número real de WhatsApp en los enlaces `https://wa.me/` de
   la landing (hoy están vacíos, son placeholder).
+- Enviar un correo de confirmación/recibo tras el pago (hoy PayPal
+  manda su propio recibo automático, pero no hay nada personalizado
+  de KALA).
 - Añadir persistencia (base de datos) para guardar cada evaluación con
   fecha, y así construir las gráficas de evolución ("¿estoy mejor?")
   que fue el objetivo comercial de esta decisión de arquitectura.

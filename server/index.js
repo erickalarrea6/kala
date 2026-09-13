@@ -12,16 +12,30 @@ const express = require("express");
 const path = require("path");
 const helmet = require("helmet");
 const rateLimit = require("express-rate-limit");
+const cookieParser = require("cookie-parser");
 const Anthropic = require("@anthropic-ai/sdk");
 const { PROMPT_MAESTRO } = require("./promptMaestro");
+const paypal = require("./paypal");
+const { otorgarAcceso, exigirAcceso, exigirAccesoApi } = require("./accesoPago");
 
 const app = express();
 const PORT = process.env.PORT || 3000;
 const MODEL = process.env.ANTHROPIC_MODEL || "claude-sonnet-5";
+const PUBLIC_DIR = path.join(__dirname, "..", "public");
 
 if (!process.env.ANTHROPIC_API_KEY) {
   console.error(
     "ANTHROPIC_API_KEY no está configurada. Copia .env.example a .env y completa tu clave antes de generar informes."
+  );
+}
+if (!process.env.PAYPAL_CLIENT_ID || !process.env.PAYPAL_CLIENT_SECRET) {
+  console.error(
+    "PAYPAL_CLIENT_ID/PAYPAL_CLIENT_SECRET no están configurados. El cobro de $50 no funcionará hasta configurarlos."
+  );
+}
+if (!process.env.SESSION_SECRET) {
+  console.error(
+    "SESSION_SECRET no está configurado. Genera uno (ej. `openssl rand -hex 32`) y ponlo en .env — sin él no se puede otorgar acceso tras el pago."
   );
 }
 
@@ -30,8 +44,16 @@ if (!process.env.ANTHROPIC_API_KEY) {
 app.set("trust proxy", 1);
 
 app.use(helmet({ contentSecurityPolicy: false }));
+app.use(cookieParser());
 app.use(express.json({ limit: "25mb" })); // 4 fotos en base64 pesan
-app.use(express.static(path.join(__dirname, "..", "public")));
+
+// La app de evaluación (/app/) exige haber pagado: se protege el documento
+// HTML (no sus assets, para que css/js sigan cargando con normalidad).
+app.get(["/app", "/app/", "/app/index.html"], exigirAcceso, (req, res) => {
+  res.sendFile(path.join(PUBLIC_DIR, "app", "index.html"));
+});
+
+app.use(express.static(PUBLIC_DIR));
 
 // El endpoint de generación de informe llama a la API de Claude (con
 // costo por request e imágenes). Limitamos peticiones por IP para evitar
@@ -44,7 +66,58 @@ const limitadorInforme = rateLimit({
   message: { error: "Demasiadas solicitudes. Intenta de nuevo en unos minutos." }
 });
 
+// Cobro con PayPal: limitamos la creación de órdenes por IP para evitar
+// que alguien genere órdenes basura en la cuenta de PayPal.
+const limitadorPago = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: "Demasiados intentos de pago. Intenta de nuevo en unos minutos." }
+});
+
 const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
+
+// El Client ID de PayPal NO es secreto (es lo que carga el botón en el
+// navegador); el Client Secret nunca sale de este servidor.
+app.get("/api/paypal/config", (req, res) => {
+  res.json({
+    clientId: process.env.PAYPAL_CLIENT_ID || null,
+    currency: paypal.MONEDA,
+    precio: paypal.PRECIO_INFORME
+  });
+});
+
+app.post("/api/paypal/crear-orden", limitadorPago, async (req, res) => {
+  try {
+    if (!process.env.PAYPAL_CLIENT_ID || !process.env.PAYPAL_CLIENT_SECRET) {
+      return res.status(503).json({ error: "El cobro con PayPal no está configurado todavía." });
+    }
+    const orden = await paypal.crearOrden();
+    res.json({ id: orden.id });
+  } catch (err) {
+    console.error("Error creando orden de PayPal:", err);
+    res.status(500).json({ error: "No se pudo iniciar el pago con PayPal." });
+  }
+});
+
+app.post("/api/paypal/capturar-orden/:orderId", limitadorPago, async (req, res) => {
+  try {
+    if (!process.env.SESSION_SECRET) {
+      return res.status(503).json({ error: "El servidor no puede otorgar acceso tras el pago (falta configuración)." });
+    }
+    const captura = await paypal.capturarOrden(req.params.orderId);
+    const estado = captura.status;
+    if (estado !== "COMPLETED") {
+      return res.status(402).json({ error: `El pago no se completó (estado: ${estado}).` });
+    }
+    otorgarAcceso(res, req.params.orderId);
+    res.json({ ok: true, redirect: "/app/" });
+  } catch (err) {
+    console.error("Error capturando orden de PayPal:", err);
+    res.status(500).json({ error: "No se pudo confirmar el pago con PayPal." });
+  }
+});
 
 // Traduce las respuestas del cuestionario + los ángulos calculados en
 // texto estructurado que se antepone al prompt maestro, en el formato
@@ -128,7 +201,7 @@ function construirBloqueMediciones(fotos) {
   return texto.trim();
 }
 
-app.post("/api/generar-informe", limitadorInforme, async (req, res) => {
+app.post("/api/generar-informe", exigirAccesoApi, limitadorInforme, async (req, res) => {
   try {
     if (!process.env.ANTHROPIC_API_KEY) {
       return res.status(503).json({ error: "El servidor no tiene configurada la clave de la API de Claude." });
